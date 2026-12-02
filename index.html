@@ -706,10 +706,50 @@ const NOPE=["Fast! 🙂","Knapp daneben!","Not quite – keep going! 💪","Kein
 /* =========================================================
    STATE
    ========================================================= */
-const KEY="englishQuest_v1";let MEM=null;
-function fresh(){return{v:1,voice:"",name:"",avatar:"🦊",created:today(),quests:[],days:[],lastDay:null,streak:0,words:{},grammar:{},stickers:{},chapters:0,read:[],rescue:{},custom:[],langMode:"auto",rate:0.9,sound:true,qi:0,xi:0,bonus:{d:"",n:0},speakDone:0,unit:"t1a",unitSet:false}}
-function load(){try{const s=localStorage.getItem(KEY);if(s)return Object.assign(fresh(),JSON.parse(s))}catch(e){if(MEM)return MEM}return fresh()}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){MEM=S}}
+/* Progress lives only in this device's localStorage, separate from the page files.
+   Updating index.html never touches it. Safety layers:
+   1) migrate(): old saves are completed with defaults, never discarded
+   2) a damaged save is kept aside and the newest automatic backup is loaded
+   3) daily automatic backups (7 days) + a backup before every new app version
+   4) backup file download / upload in the parent area */
+const KEY="englishQuest_v1",BAK=KEY+"_bak_",PRE=KEY+"_pre_",SCHEMA=2;let MEM=null,LOAD_PROBLEM="";
+function fresh(){return{v:2,voice:"",appVersion:"",lastExport:"",name:"",avatar:"🦊",created:today(),quests:[],days:[],lastDay:null,streak:0,words:{},grammar:{},stickers:{},chapters:0,read:[],rescue:{},custom:[],langMode:"auto",rate:0.9,sound:true,qi:0,xi:0,bonus:{d:"",n:0},speakDone:0,unit:"t1a",unitSet:false}}
+function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
+function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
+function lsKeys(prefix){const ks=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(prefix))ks.push(k)}}catch(e){}return ks.sort().reverse()}
+function migrate(o){
+  const f=fresh(),st=Object.assign({},f,o);
+  ["words","grammar","stickers","rescue","bonus"].forEach(k=>{if(!st[k]||typeof st[k]!=="object"||Array.isArray(st[k]))st[k]=f[k]});
+  ["quests","days","read","custom"].forEach(k=>{if(!Array.isArray(st[k]))st[k]=[]});
+  st.v=SCHEMA;return st;
+}
+function parseState(raw){const o=JSON.parse(raw);if(!o||typeof o!=="object"||!o.v)throw new Error("invalid");return migrate(o)}
+function load(){
+  const raw=lsGet(KEY);
+  if(raw){
+    try{return parseState(raw)}catch(e){
+      lsSet(KEY+"_damaged_"+Date.now(),raw);
+      for(const k of lsKeys(BAK).concat(lsKeys(PRE))){try{const st=parseState(lsGet(k));LOAD_PROBLEM="Der gespeicherte Stand war beschädigt. Die Sicherung vom "+k.slice(k.lastIndexOf("_")+1)+" wurde geladen.";return st}catch(e2){}}
+      LOAD_PROBLEM="Der gespeicherte Stand war beschädigt und es gab keine Sicherung. Die beschädigten Daten wurden aufbewahrt – bitte Sicherungsdatei laden.";
+    }
+  }
+  return MEM||fresh();
+}
+function save(){if(!S)return;if(!lsSet(KEY,JSON.stringify(S)))MEM=S}
+function snapshot(){
+  if(!S||!S.name)return;
+  lsSet(BAK+today(),JSON.stringify(S));
+  lsKeys(BAK).slice(7).forEach(lsDel);
+}
+function versionSnapshot(){
+  if(S&&S.name&&S.appVersion!==APP_VERSION){
+    if(S.appVersion)lsSet(PRE+(S.appVersion||"old")+"-"+today(),JSON.stringify(S));
+    lsKeys(PRE).slice(3).forEach(lsDel);
+    S.appVersion=APP_VERSION;save();
+  }
+}
+function backupInfo(k){try{const o=JSON.parse(lsGet(k));return (o.quests||[]).length+" Quests, "+Object.keys(o.words||{}).length+" Wörter"}catch(e){return "beschädigt"}}
 let S=load();
 
 /* =========================================================
@@ -744,7 +784,7 @@ function fillVoiceSelect(){const el=document.getElementById("vsel");if(!el)retur
   el.innerHTML=`<option value="">Standard (vom iPhone gewählt)</option>`+vs.map(v=>`<option value="${esc(v.name)}" ${VOICE&&v.name===VOICE.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})${voiceScore(v)>=10?" ⭐":""}</option>`).join("")}
 function setVoice(name){S.voice=name;save();pickVoice();if(!name)return;say("Hello! I'm your new English voice. Do you like how I sound?")}
 if("speechSynthesis" in window){speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,0)}
-const APP_VERSION="v4";let SPLOG=[];
+const APP_VERSION="v5";let SPLOG=[];
 function slog(m){SPLOG.push(new Date().toLocaleTimeString()+" "+m);SPLOG=SPLOG.slice(-12);const el=document.getElementById("splog");if(el)el.textContent=SPLOG.join("\n")}
 function say(text,slow,forceDefault){if(!("speechSynthesis" in window)||!text){slog("kein speechSynthesis");return}
   const ss=speechSynthesis;
@@ -821,6 +861,7 @@ function renderHome(){
   const learned=allWords().filter(w=>S.words[w.id]&&S.words[w.id].box>=3).length;
   screen(`<div class="top"><div style="font-size:2.4rem">${S.avatar}</div><div style="flex:1"><h1 style="margin:0">${t("hi")}</h1>
   <div class="streak">🔥 ${streak} ${t(streak===1?"streak1":"streak")}</div></div></div>
+  ${LOAD_PROBLEM?`<div class="card" style="background:#fde3df"><b>⚠️ Hinweis für Eltern:</b> ${esc(LOAD_PROBLEM)}</div>`:""}
   <div class="card hero">${doneToday?`<h2>${ti("done_today")}</h2><p class="muted">${t("done_sub")}</p><button class="btn gold" onclick="startQuest()">${t("again")}</button>`
    :`<h2>${ti("quest_today")}</h2><p class="muted">${t("quest_desc")}</p><button class="btn coral" onclick="startQuest()">${t("start")}</button>`}</div>
   <div class="card" style="cursor:pointer;${S.unitSet?"":"box-shadow:0 0 0 3px var(--coral)"}" onclick="chooseUnit()"><div class="small muted">📘 Camden Market 8 · ${mode()===0?"Gerade im Unterricht":"Now in class"}</div><b>${esc(TOPICS[curUnit().id])}</b> <span class="small" style="color:var(--sea)">✏️ ${mode()===0?"ändern":"change"}</span>${S.unitSet?"":`<div class="small" style="color:var(--coral)">${mode()===0?"Bitte wähle das Thema, das ihr gerade macht!":"Please choose the unit you are doing now!"}</div>`}</div>
@@ -1106,7 +1147,7 @@ function finishRun(){
     if(S.bonus.d!==td)S.bonus={d:td,n:0};
     PACK=S.bonus.n<3?[drawSticker()]:[];S.bonus.n++;
   }
-  save();const mode0=RUN.mode;RUN=null;hideFb();
+  save();snapshot();const mode0=RUN.mode;RUN=null;hideFb();
   const stats=[st.vt?`📚 ${st.vr}/${st.vt}`:"",st.gt?`🧩 ${st.gr}/${st.gt}`:"",st.sp?`🎤 ${st.sp}`:""].filter(Boolean).join(" &nbsp; ");
   const nextCh=S.read.length<S.chapters?S.read.length:-1;
   screen(`<div class="center pop" style="margin-top:24px"><div style="font-size:4rem">${mode0==="quest"?"🏆":"💪"}</div><h1>${ti(mode0==="quest"?"quest_done":"bonus_done")}</h1>
@@ -1217,10 +1258,18 @@ function renderParent(){
   <pre id="splog" class="small" style="white-space:pre-wrap;background:#f1f4f6;padding:8px;border-radius:8px;min-height:40px">${esc(SPLOG.join("\n"))||"(noch nichts – tippe auf einen Test-Knopf)"}</pre></details>
   <p class="small" style="background:#fff8e6;border-radius:10px;padding:8px"><b>Kein Ton?</b> Auf dem iPhone den <b>Stummschalter</b> ausschalten (bzw. Stumm-Modus aus) und die Lautstärke hochdrehen – sonst ist die Vorlesestimme stumm, auch wenn andere Töne gehen.</p><p class="small muted">Klingt die Stimme roboterhaft? Auf dem iPhone kann man bessere Stimmen kostenlos laden: <b>Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</b> → z.B. „Serena (Premium)“ oder „Daniel (Erweitert)“ laden. Danach hier auswählen.</p>
   <p class="small muted">Spracherkennung: ${SR?"✅ verfügbar":"❌ in diesem Browser nicht verfügbar – Sprechaufgaben funktionieren dann mit „laut sagen“."}</p></div>
-  <div class="card"><h2>Sicherung</h2><p class="small muted">Der Fortschritt wird nur auf diesem Gerät gespeichert. Zum Sichern oder Umziehen den Text kopieren und auf dem neuen Gerät einfügen.</p>
-  <button class="btn small" onclick="document.getElementById('bk').value=JSON.stringify(S)">Exportieren</button><button class="btn small" onclick="importBackup()">Importieren</button>
-  <textarea id="bk" placeholder="Sicherungstext"></textarea>
-  <button class="btn small" style="color:var(--red)" onclick="if(confirm('Wirklich ALLES zurücksetzen?')){S=fresh();save();renderOnboard()}">Alles zurücksetzen</button>
+  <div class="card"><h2>💾 Sicherung</h2>
+  ${LOAD_PROBLEM?`<p class="small" style="background:#fde3df;padding:8px;border-radius:8px">⚠️ ${esc(LOAD_PROBLEM)}</p>`:""}
+  <p class="small muted">Der Lernstand ist nur auf diesem Gerät gespeichert. Updates der App löschen ihn nicht. Zusätzlich sichert die App sich jeden Tag automatisch (7 Tage) und vor jeder neuen Version.</p>
+  ${(!S.lastExport||S.lastExport<addDays(today(),-14))&&S.quests.length?`<p class="small" style="background:#fff8e6;padding:8px;border-radius:8px">💡 Tipp: Ab und zu eine <b>Sicherungsdatei</b> speichern – dann ist der Stand auch sicher, wenn das Handy verloren geht oder Safari Daten löscht.</p>`:""}
+  <button class="btn small" onclick="downloadBackup()">⬇️ Sicherungsdatei speichern</button>
+  <label class="btn small" style="display:inline-block">⬆️ Sicherungsdatei laden<input type="file" accept=".json,application/json,text/plain" style="display:none" onchange="uploadBackup(this)"></label>
+  <h2 style="font-size:1rem">Automatische Sicherungen</h2>
+  ${lsKeys(BAK).concat(lsKeys(PRE)).map(k=>`<div class="wl"><span class="small"><b>${esc(k.startsWith(PRE)?"vor Update "+k.slice(PRE.length):k.slice(BAK.length))}</b><br><span class="muted">${esc(backupInfo(k))}</span></span><button class="btn small" onclick="restoreKey('${esc(k)}')">Wiederherstellen</button></div>`).join("")||'<p class="small muted">Noch keine.</p>'}
+  <details style="margin-top:10px"><summary class="small">Sicherung als Text (zum Kopieren)</summary>
+  <button class="btn small" onclick="document.getElementById('bk').value=JSON.stringify(S)">Text erzeugen</button><button class="btn small" onclick="importBackup()">Text importieren</button>
+  <textarea id="bk" placeholder="Sicherungstext"></textarea></details>
+  <button class="btn small" style="color:var(--red)" onclick="if(confirm('Wirklich ALLES zurücksetzen? (Eine Sicherung des jetzigen Stands wird vorher angelegt.)')){lsSet(PRE+'reset-'+today(),JSON.stringify(S));S=fresh();save();renderOnboard()}">Alles zurücksetzen</button>
   <button class="btn small" onclick="renderOnboard()">Name / Zeichen ändern</button></div>`,true);fillVoiceSelect();
 }
 function importWords(){
@@ -1231,9 +1280,15 @@ function importWords(){
   save();alert(n+" Wörter hinzugefügt.");renderParent();
 }
 function delUnit(u){if(!confirm("„"+u+"“ löschen?"))return;S.custom.filter(w=>w.unit===u).forEach(w=>delete S.words[w.id]);S.custom=S.custom.filter(w=>w.unit!==u);save();renderParent()}
-function importBackup(){try{const o=JSON.parse(document.getElementById("bk").value);if(!o||!o.v)throw 0;S=Object.assign(fresh(),o);save();alert("Importiert ✓");go("home")}catch(e){alert("Das ist kein gültiger Sicherungstext.")}}
+function applyState(st){if(S&&S.name)lsSet(PRE+"before-restore-"+today(),JSON.stringify(S));S=st;save();snapshot();LOAD_PROBLEM="";alert("Wiederhergestellt ✓ ("+S.quests.length+" Quests)");go("home")}
+function importBackup(){let st;try{st=parseState(document.getElementById("bk").value)}catch(e){alert("Das ist kein gültiger Sicherungstext.");return}applyState(st)}
+function restoreKey(k){let st;try{st=parseState(lsGet(k))}catch(e){alert("Diese Sicherung ist beschädigt.");return}if(confirm("Stand von "+k.slice(k.lastIndexOf("_")+1)+" wiederherstellen? ("+backupInfo(k)+")"))applyState(st)}
+function downloadBackup(){const blob=new Blob([JSON.stringify(S,null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="english-quest-sicherung-"+today()+".json";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);S.lastExport=today();save()}
+function uploadBackup(inp){const f=inp.files&&inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{let st;try{st=parseState(r.result)}catch(e){alert("Diese Datei ist keine gültige Sicherung.");return}if(confirm("Sicherung laden? ("+st.quests.length+" Quests, "+Object.keys(st.words).length+" Wörter)"))applyState(st)};r.readAsText(f)}
 
 /* ---- start ---- */
+versionSnapshot();snapshot();
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if(!S.name)renderOnboard();else renderHome();
 </script>
 </body>
