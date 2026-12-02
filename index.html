@@ -716,7 +716,7 @@ const NOPE=["Fast! 🙂","Knapp daneben!","Not quite – keep going! 💪","Kein
    3) daily automatic backups (7 days) + a backup before every new app version
    4) backup file download / upload in the parent area */
 const KEY="englishQuest_v1",BAK=KEY+"_bak_",PRE=KEY+"_pre_",SCHEMA=2;let MEM=null,LOAD_PROBLEM="";
-function fresh(){return{v:2,voice:"",appVersion:"",lastExport:"",pin:"",newPerQuest:3,questSize:"normal",focusGrammar:"",weekGoal:4,reward:"",lockUnit:false,extra:[],name:"",avatar:"🦊",created:today(),quests:[],days:[],lastDay:null,streak:0,words:{},grammar:{},stickers:{},chapters:0,read:[],rescue:{},custom:[],langMode:"auto",rate:0.9,sound:true,qi:0,xi:0,bonus:{d:"",n:0},speakDone:0,unit:"t1a",unitSet:false}}
+function fresh(){return{v:2,useRec:true,voice:"",appVersion:"",lastExport:"",pin:"",newPerQuest:3,questSize:"normal",focusGrammar:"",weekGoal:4,reward:"",lockUnit:false,extra:[],name:"",avatar:"🦊",created:today(),quests:[],days:[],lastDay:null,streak:0,words:{},grammar:{},stickers:{},chapters:0,read:[],rescue:{},custom:[],langMode:"auto",rate:0.9,sound:true,qi:0,xi:0,bonus:{d:"",n:0},speakDone:0,unit:"t1a",unitSet:false}}
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lsSet(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
 function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
@@ -785,20 +785,64 @@ function enVoices(){if(!("speechSynthesis" in window))return[];return speechSynt
 function pickVoice(){const vs=enVoices();VOICE=(S.voice&&vs.find(v=>v.name===S.voice))||null;fillVoiceSelect()}
 function fillVoiceSelect(){const el=document.getElementById("vsel");if(!el)return;const vs=enVoices();
   el.innerHTML=`<option value="">Standard (vom iPhone gewählt)</option>`+vs.map(v=>`<option value="${esc(v.name)}" ${VOICE&&v.name===VOICE.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})${voiceScore(v)>=10?" ⭐":""}</option>`).join("")}
-function setVoice(name){S.voice=name;save();pickVoice();if(!name)return;say("Hello! I'm your new English voice. Do you like how I sound?")}
+function setVoice(name){S.voice=name;save();pickVoice();if(!name)return;say("Hello! I'm your new English voice. Do you like how I sound?",false,true)}
 if("speechSynthesis" in window){speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,0)}
-const APP_VERSION="v6";let SPLOG=[];
+const APP_VERSION="v7";let SPLOG=[];
 function slog(m){SPLOG.push(new Date().toLocaleTimeString()+" "+m);SPLOG=SPLOG.slice(-12);const el=document.getElementById("splog");if(el)el.textContent=SPLOG.join("\n")}
-function say(text,slow,forceDefault){if(!("speechSynthesis" in window)||!text){slog("kein speechSynthesis");return}
+/* ---- recorded audio (plays even when the iPhone is on silent) ---- */
+const TEST_PHRASES=["Hello! Can you hear me? This is how I read your English words.","Hello! This is how fast I speak.","Hello! I'm your new English voice. Do you like how I sound?"];
+function speakKey(t){return String(t).replace(/\s+/g," ").trim()}
+function allSpeakTexts(){
+  const out=new Set(),add=t=>{if(t&&String(t).trim())out.add(speakKey(t))};
+  BASE_WORDS.forEach(w=>{add(w.en);add(w.ex)});
+  GRAMMAR.forEach(g=>{g.ex.forEach(add);g.items.forEach(q=>add(q.order?orderFull(q):gFull(q)))});
+  RESCUE.forEach(r=>add(r.say||r.en));
+  QUESTIONS.concat(EXPLAIN).forEach(d=>{add(d.q);add(d.model);add(d.start.replace(/…/g,""));add(d.en)});
+  STORY.forEach(c=>c.p.forEach(p=>{add(storySpeak(p));(p.match(/\[\[([^|\]]+)\|/g)||[]).forEach(m=>add(m.slice(2,-1)))}));
+  TEST_PHRASES.forEach(add);
+  return [...out];
+}
+let MAN=null;const AUD=new Audio();AUD.preload="auto";let AUD_UNLOCKED=false,PLAYQ=[],PLAYTOKEN=0;
+try{fetch("audio/manifest.json",{cache:"no-cache"}).then(r=>r.ok?r.json():{}).then(m=>{MAN=m;slog("Aufnahmen: "+Object.keys(m).length)}).catch(()=>{MAN={}})}catch(e){MAN={}}
+try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(e){}
+function unlockAudio(){if(AUD_UNLOCKED)return;AUD_UNLOCKED=true;try{AUD.src="audio/silence.mp3";AUD.play().catch(()=>{})}catch(e){}}
+document.addEventListener("touchend",unlockAudio,{passive:true});document.addEventListener("click",unlockAudio);
+function recFor(t){return MAN&&MAN[speakKey(t)]}
+function audRate(slow){return slow?0.75:({0.75:0.85,0.9:1,1:1.12}[S.rate]||1)}
+function say(text,slow,forceDevice){
+  if(!text)return;const tok=++PLAYTOKEN;
+  try{AUD.pause()}catch(e){}try{"speechSynthesis" in window&&speechSynthesis.cancel()}catch(e){}
+  if(forceDevice||S.useRec===false||!MAN)return ttsSay(String(text).replace(/\{name\}/g,S.name||""),slow);
+  const parts=String(text).split("{name}").flatMap((x,i)=>i?[{name:1},x]:[x]).filter(x=>x.name||speakKey(x));
+  const step=i=>{
+    if(tok!==PLAYTOKEN||i>=parts.length)return;const x=parts[i];
+    if(x.name){const nx=parts[i+1];let n=S.name||"";if(typeof nx==="string"&&/^'s\b/.test(nx)){n+="'s"}ttsSay(n,slow,()=>step(i+1));return}
+    const f=recFor(x);
+    if(!f){slog("keine Aufnahme: "+speakKey(x).slice(0,25));ttsSay(x,slow,()=>step(i+1));return}
+    AUD.onended=()=>step(i+1);AUD.onerror=()=>{slog("Audio-Fehler → Gerätestimme");ttsSay(x,slow,()=>step(i+1))};
+    AUD.src="audio/"+f;AUD.playbackRate=audRate(slow);try{AUD.preservesPitch=true}catch(e){}
+    const pr=AUD.play();slog("▶ Aufnahme: "+speakKey(x).slice(0,25));
+    if(pr&&pr.catch)pr.catch(e=>{slog("blockiert: "+e.name);ttsSay(x,slow,()=>step(i+1))});
+  };
+  step(0);
+}
+function ttsSay(text,slow,done){
+  let fin=false;const finish=()=>{if(fin)return;fin=true;done&&done()};
+  if(done)setTimeout(finish,900+90*String(text).length);
+  if(!("speechSynthesis" in window)||!text){slog("kein speechSynthesis");finish();return}
+  ttsSpeak(text,slow,false,finish);
+}
+function ttsSpeak(text,slow,forceDefault,onEnd){if(!("speechSynthesis" in window)||!text){slog("kein speechSynthesis");return}
   const ss=speechSynthesis;
   try{const u=new SpeechSynthesisUtterance(String(text).replace(/…|\.\.\./g,", "));
     u.lang="en-GB";u.rate=slow?0.6:(S.rate||0.9);u.volume=1;
     const chosen=!forceDefault&&S.voice&&VOICE&&VOICE.name===S.voice;
     if(chosen){u.voice=VOICE;u.lang=VOICE.lang}
     u.onstart=()=>slog("▶ start ("+(chosen?VOICE.name:"Standard")+")");
-    u.onend=()=>slog("■ ende");
-    u.onerror=e=>{slog("✖ Fehler: "+e.error);if(chosen&&e.error!=="interrupted"&&e.error!=="canceled")say(text,slow,true)};
+    u.onend=()=>{slog("■ ende");onEnd&&onEnd()};
+    u.onerror=e=>{slog("✖ Fehler: "+e.error);if(chosen&&e.error!=="interrupted"&&e.error!=="canceled")ttsSpeak(text,slow,true,onEnd);else onEnd&&onEnd()};
     if(ss.speaking||ss.pending)ss.cancel();
+    
     if(ss.paused)ss.resume();
     ss.speak(u);slog("speak: "+u.text.slice(0,25));
   }catch(e){slog("Ausnahme: "+e.message)}
@@ -1021,6 +1065,8 @@ function ansType(){
 }
 
 /* ---- grammar ---- */
+function gFull(q){return q.full||q.q.replace("___",q.o[0])}
+function orderFull(q){return q.order.replace(" ?","?")+(q.order.endsWith("?")?"":".")}
 function gStat(id,ok){const s=S.grammar[id]=S.grammar[id]||{r:0,w:0};ok?s.r++:s.w++;save()}
 function rGexp(it){
   const g=GRAMMAR.find(x=>x.id===it.gid);
@@ -1040,7 +1086,7 @@ function ansG(i){
   const g=GRAMMAR.find(x=>x.id===CUR.gid),q=g.items[CUR.i],ok=CUR.opts[i].ok,ci=CUR.opts.findIndex(o=>o.ok);
   btns.forEach((b,j)=>{b.disabled=true;if(j===ci)b.classList.add("right");else if(j===i)b.classList.add("wrong")});
   document.getElementById("blank").textContent=q.o[0].replace(/\s*\(.*\)/,"");
-  const full=q.full||q.q.replace("___",q.o[0]);
+  const full=gFull(q);
   gDone(ok,`<div><b>${esc(full)}</b> ${sp(full)}</div>`+(ok?"":`<div class="small" style="margin-top:6px">💡 ${esc(q.tip)}</div>`));
 }
 function gDone(ok,html){if(!CUR.retry){RUN.st.gt++;if(ok)RUN.st.gr++;gStat(CUR.gid,ok);if(!ok)requeue()}showFb(ok,html)}
@@ -1063,7 +1109,7 @@ function ansOrder(){
   if(CUR.locked)return;CUR.locked=true;
   const g=GRAMMAR.find(x=>x.id===CUR.gid),q=g.items[CUR.i];
   const ok=CUR.ans.map(x=>x.w).join(" ")===q.order;
-  const full=q.order.replace(" ?","?")+(q.order.endsWith("?")?"":".");
+  const full=orderFull(q);
   gDone(ok,(ok?"":`<div class="small">${t("right_is")}</div>`)+`<div><b>${esc(full)}</b> ${sp(full)}</div>`);
 }
 
@@ -1179,10 +1225,10 @@ function renderStoryList(){
   screen(`<h1>${ti("story")}</h1><p class="muted small">${mode()===0?"Jede Quest schaltet ein neues Kapitel frei. Am Anfang ist die Geschichte auf Deutsch – mit jedem Kapitel kommt mehr Englisch dazu.":"Every quest unlocks a new chapter. The story starts in German and gets more English with every chapter."}</p>
   ${STORY.map((c,i)=>{const open=i<S.chapters,rd=S.read.includes(i);return `<div class="ch ${open?"":"lock"} ${open&&!rd?"new":""}" ${open?`onclick="openChapter(${i})"`:""}><div class="num">${rd?"✓":i+1}</div><div style="flex:1"><b>${esc(open?chTitle(i):"???")}</b><div class="small muted">${open?(rd?"":"✨ neu"):t("ch_locked")}</div></div></div>`}).join("")}`,true);
 }
+function storySpeak(p){const isEn=p.startsWith("EN:");const plain=p.replace(/^EN:\s*/,"").replace(/\[\[([^|\]]+)\|[^\]]+\]\]/g,"$1");
+  return isEn?plain:(plain.match(/„([^“]+)“/g)||[]).map(s=>s.slice(1,-1)).join(" ")}
 function storyPara(p){
-  const isEn=p.startsWith("EN:");let txt=nm(p.replace(/^EN:\s*/,""));
-  const plain=txt.replace(/\[\[([^|\]]+)\|[^\]]+\]\]/g,"$1");
-  const speak=isEn?plain:(plain.match(/„([^“]+)“/g)||[]).map(s=>s.slice(1,-1)).join(" ");
+  const txt=nm(p.replace(/^EN:\s*/,"")),speak=storySpeak(p);
   let html=esc(txt).replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,(m,en,de)=>`<span class="gl" onclick="glossTap(this)" data-de="${de}">${en}</span>`);
   return `<p>${html} ${speak.trim()?sp(speak):""}</p>`;
 }
@@ -1325,15 +1371,18 @@ function parentTech(){
   <label class="small"><b>Sprechtempo der Vorlesestimme</b></label>
   <select onchange="S.rate=+this.value;save();say('Hello! This is how fast I speak.')">${[[0.75,"Langsam"],[0.9,"Normal-langsam"],[1,"Normal"]].map(([v,l])=>`<option value="${v}" ${S.rate==v?"selected":""}>${l}</option>`).join("")}</select>
   <label style="display:block;margin-top:12px"><input type="checkbox" ${S.sound?"checked":""} onchange="S.sound=this.checked;save()"> Töne bei richtig / falsch</label>
-  <label class="small" style="display:block;margin-top:12px"><b>Vorlesestimme</b> (⭐ = besonders natürlich)</label>
+  <label class="small" style="display:block;margin-top:12px"><b>Stimme</b></label>
+  ${sel("rec",S.useRec===false?"0":"1",[["1","Natürliche Aufnahmen (empfohlen, auch im Stumm-Modus)"],["0","Stimme des iPhones"]],"S.useRec=this.value==='1';save();renderParent()")}
+  <p class="small muted">Alle eingebauten Wörter, Sätze und die Story sind als echte Aufnahmen da. Für selbst eingegebene Wörter wird die Stimme des iPhones benutzt.</p>
+  <label class="small" style="display:block;margin-top:12px"><b>Stimme des iPhones</b> (für eigene Wörter; ⭐ = besonders natürlich)</label>
   <select id="vsel" onchange="setVoice(this.value)"></select>
   <button class="btn small" onclick="say('Hello! Can you hear me? This is how I read your English words.')">🔊 Stimme testen</button>
-  <button class="btn small" onclick="say('Hello! This is the standard voice.',false,true)">🔊 Standardstimme testen</button>
+  <button class="btn small" onclick="say('Hello! This is the standard voice.',false,true)">🔊 iPhone-Stimme testen</button>
   <button class="btn small" onclick="beep(true)">🔔 Piepton testen</button>
-  <p class="small" style="background:#fff8e6;border-radius:10px;padding:8px"><b>Kein Ton?</b> Auf dem iPhone den <b>Stummschalter</b> ausschalten (bzw. Stumm-Modus aus) und die Lautstärke hochdrehen – sonst ist die Vorlesestimme stumm.</p>
+  <p class="small" style="background:#fff8e6;border-radius:10px;padding:8px"><b>Kein Ton?</b> Lautstärke hochdrehen (die Aufnahmen spielen auch im Stumm-Modus). Die <b>iPhone-Stimme</b> ist im Stumm-Modus stumm.</p>
   <p class="small muted">Bessere Stimmen: <b>Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</b> → z.B. „Serena (Premium)“ laden, dann oben auswählen.</p>
   <details><summary class="small"><b>Ton-Diagnose</b></summary>
-  <div class="small" style="margin-top:6px">Version: <b>${APP_VERSION}</b> · Vorlesen: ${"speechSynthesis" in window?"✅":"❌"} · Stimmen: ${"speechSynthesis" in window?speechSynthesis.getVoices().length:0} (englisch: ${enVoices().length}) · Home-Bildschirm-App: ${(navigator.standalone||matchMedia("(display-mode: standalone)").matches)?"ja":"nein"} · Spracherkennung: ${SR?"✅":"❌"}</div>
+  <div class="small" style="margin-top:6px">Version: <b>${APP_VERSION}</b> · Vorlesen: ${"speechSynthesis" in window?"✅":"❌"} · Stimmen: ${"speechSynthesis" in window?speechSynthesis.getVoices().length:0} (englisch: ${enVoices().length}) · Home-Bildschirm-App: ${(navigator.standalone||matchMedia("(display-mode: standalone)").matches)?"ja":"nein"} · Spracherkennung: ${SR?"✅":"❌"} · Aufnahmen: ${MAN?Object.keys(MAN).length:"lädt…"}</div>
   <pre id="splog" class="small" style="white-space:pre-wrap;background:#f1f4f6;padding:8px;border-radius:8px;min-height:40px">${esc(SPLOG.join("\n"))||"(noch nichts – tippe auf einen Test-Knopf)"}</pre></details></div>
   <div class="card"><h2>💾 Sicherung</h2>
   <p class="small muted">Der Lernstand ist nur auf diesem Gerät gespeichert. Updates der App löschen ihn nicht. Zusätzlich sichert die App sich jeden Tag automatisch (7 Tage) und vor jeder neuen Version.</p>
