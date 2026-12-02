@@ -739,20 +739,26 @@ function voiceScore(v){const n=v.name,l=v.lang||"";let s;
   if(/Google/i.test(n))s+=6;if(/Online/i.test(n))s+=4;if(/Daniel|Kate|Serena|Sonia|Libby|Ryan|Arthur|Martha|Stephanie|Jamie|Samantha|Ava|Zoe|Evan/i.test(n))s+=2;
   if(NOVELTY.test(n))s-=20;return s}
 function enVoices(){if(!("speechSynthesis" in window))return[];return speechSynthesis.getVoices().filter(v=>voiceScore(v)>-90).sort((a,b)=>voiceScore(b)-voiceScore(a))}
-function pickVoice(){const vs=enVoices();VOICE=(S.voice&&vs.find(v=>v.name===S.voice))||vs[0]||null;fillVoiceSelect()}
+function pickVoice(){const vs=enVoices();VOICE=(S.voice&&vs.find(v=>v.name===S.voice))||null;fillVoiceSelect()}
 function fillVoiceSelect(){const el=document.getElementById("vsel");if(!el)return;const vs=enVoices();
-  el.innerHTML=vs.length?vs.map(v=>`<option value="${esc(v.name)}" ${VOICE&&v.name===VOICE.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})${voiceScore(v)>=12?" ⭐":""}</option>`).join(""):"<option>Keine englische Stimme gefunden</option>"}
-function setVoice(name){S.voice=name;save();pickVoice();say("Hello! I'm your new English voice. Do you like how I sound?")}
+  el.innerHTML=`<option value="">Standard (vom iPhone gewählt)</option>`+vs.map(v=>`<option value="${esc(v.name)}" ${VOICE&&v.name===VOICE.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})${voiceScore(v)>=10?" ⭐":""}</option>`).join("")}
+function setVoice(name){S.voice=name;save();pickVoice();if(!name)return;say("Hello! I'm your new English voice. Do you like how I sound?")}
 if("speechSynthesis" in window){speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,0)}
-let UNLOCKED=false;
-function unlockSpeech(){if(UNLOCKED||!("speechSynthesis" in window))return;UNLOCKED=true;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch(e){}}
-document.addEventListener("touchend",unlockSpeech,{passive:true});document.addEventListener("click",unlockSpeech);
-function say(text,slow){if(!("speechSynthesis" in window)||!text)return;
-  const ss=speechSynthesis,clean=String(text).replace(/…|\.\.\./g,", ");
-  const speak=useVoice=>{try{const u=new SpeechSynthesisUtterance(clean);u.lang=(useVoice&&VOICE)?VOICE.lang:"en-GB";if(useVoice&&VOICE)u.voice=VOICE;u.rate=slow?0.6:(S.rate||0.9);u.volume=1;
-    if(useVoice&&VOICE)u.onerror=e=>{if(e.error!=="interrupted"&&e.error!=="canceled")speak(false)};ss.speak(u)}catch(e){}};
-  try{ss.resume&&ss.resume()}catch(e){}
-  if(ss.speaking||ss.pending){try{ss.cancel()}catch(e){}setTimeout(()=>speak(true),80)}else speak(true);
+const APP_VERSION="v4";let SPLOG=[];
+function slog(m){SPLOG.push(new Date().toLocaleTimeString()+" "+m);SPLOG=SPLOG.slice(-12);const el=document.getElementById("splog");if(el)el.textContent=SPLOG.join("\n")}
+function say(text,slow,forceDefault){if(!("speechSynthesis" in window)||!text){slog("kein speechSynthesis");return}
+  const ss=speechSynthesis;
+  try{const u=new SpeechSynthesisUtterance(String(text).replace(/…|\.\.\./g,", "));
+    u.lang="en-GB";u.rate=slow?0.6:(S.rate||0.9);u.volume=1;
+    const chosen=!forceDefault&&S.voice&&VOICE&&VOICE.name===S.voice;
+    if(chosen){u.voice=VOICE;u.lang=VOICE.lang}
+    u.onstart=()=>slog("▶ start ("+(chosen?VOICE.name:"Standard")+")");
+    u.onend=()=>slog("■ ende");
+    u.onerror=e=>{slog("✖ Fehler: "+e.error);if(chosen&&e.error!=="interrupted"&&e.error!=="canceled")say(text,slow,true)};
+    if(ss.speaking||ss.pending)ss.cancel();
+    if(ss.paused)ss.resume();
+    ss.speak(u);slog("speak: "+u.text.slice(0,25));
+  }catch(e){slog("Ausnahme: "+e.message)}
 }
 let SAY=[];
 function sp(text,withSlow){SAY.push(text);const i=SAY.length-1;return '<button class="spk" onclick="say(SAY['+i+'])" aria-label="anhören">🔊</button>'+(withSlow?'<button class="spk slow" onclick="say(SAY['+i+'],true)" aria-label="langsam">🐢</button>':"")}
@@ -824,7 +830,7 @@ function renderHome(){
   <div class="card center"><div class="big">${Math.min(S.chapters,STORY.length)}<span class="muted small">/${STORY.length}</span></div><div class="small muted">${mode()===0?"Kapitel":"chapters"}</div></div></div>
   <h2>${ti("practice")}</h2>
   <div class="row"><button class="btn ghost" onclick="startBonus('vocab')">${t("p_vocab")}</button><button class="btn ghost" onclick="chooseTopic()">${t("p_grammar")}</button></div>
-  <button class="btn ghost" onclick="startBonus('speak')">${t("p_speak")}</button>`,true);
+  <button class="btn ghost" onclick="startBonus('speak')">${t("p_speak")}</button><p class="center small muted">English Quest ${APP_VERSION}</p>`,true);
 }
 function chTitle(i){const c=STORY[i];return mode()===0||i<3?c.t[0]:c.t[1]}
 
@@ -1204,6 +1210,11 @@ function renderParent(){
   <label class="small" style="display:block;margin-top:12px"><b>Vorlesestimme</b> (⭐ = besonders natürlich)</label>
   <select id="vsel" onchange="setVoice(this.value)"></select>
   <button class="btn small" onclick="say('Hello! Can you hear me? This is how I read your English words.')">🔊 Stimme testen</button>
+  <button class="btn small" onclick="say('Hello! This is the standard voice.',false,true)">🔊 Standardstimme testen</button>
+  <button class="btn small" onclick="beep(true)">🔔 Piepton testen</button>
+  <details style="margin-top:8px"><summary class="small"><b>Ton-Diagnose</b> (bei Problemen)</summary>
+  <div class="small" style="margin-top:6px">Version: <b>${APP_VERSION}</b> · Vorlesen: ${"speechSynthesis" in window?"✅":"❌"} · Stimmen: ${"speechSynthesis" in window?speechSynthesis.getVoices().length:0} (englisch: ${enVoices().length}) · Home-Bildschirm-App: ${(navigator.standalone||matchMedia("(display-mode: standalone)").matches)?"ja":"nein"}</div>
+  <pre id="splog" class="small" style="white-space:pre-wrap;background:#f1f4f6;padding:8px;border-radius:8px;min-height:40px">${esc(SPLOG.join("\n"))||"(noch nichts – tippe auf einen Test-Knopf)"}</pre></details>
   <p class="small" style="background:#fff8e6;border-radius:10px;padding:8px"><b>Kein Ton?</b> Auf dem iPhone den <b>Stummschalter</b> ausschalten (bzw. Stumm-Modus aus) und die Lautstärke hochdrehen – sonst ist die Vorlesestimme stumm, auch wenn andere Töne gehen.</p><p class="small muted">Klingt die Stimme roboterhaft? Auf dem iPhone kann man bessere Stimmen kostenlos laden: <b>Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</b> → z.B. „Serena (Premium)“ oder „Daniel (Erweitert)“ laden. Danach hier auswählen.</p>
   <p class="small muted">Spracherkennung: ${SR?"✅ verfügbar":"❌ in diesem Browser nicht verfügbar – Sprechaufgaben funktionieren dann mit „laut sagen“."}</p></div>
   <div class="card"><h2>Sicherung</h2><p class="small muted">Der Fortschritt wird nur auf diesem Gerät gespeichert. Zum Sichern oder Umziehen den Text kopieren und auf dem neuen Gerät einfügen.</p>
