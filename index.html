@@ -91,6 +91,9 @@ textarea{font-size:.95rem;min-height:120px}
 .meter{height:10px;background:#e5eaee;border-radius:6px;overflow:hidden;margin:4px 0 10px}.meter i{display:block;height:100%;background:var(--sea)}
 .avatars{display:flex;flex-wrap:wrap;gap:8px}.avatars button{font-size:1.9rem;border:3px solid transparent;background:#fff;border-radius:14px;width:58px;height:58px;cursor:pointer}.avatars .on{border-color:var(--coral)}
 .streak{font-weight:800;color:var(--coral)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}.cal b{font-size:.7rem;color:var(--muted)}
+.cal span{aspect-ratio:1;border-radius:7px;background:#e5eaee;font-size:.7rem;color:#fff;display:flex;align-items:center;justify-content:center}.cal span.y{background:var(--green)}.cal span.fut{background:#f3f5f7}.cal span.td{box-shadow:0 0 0 2px var(--sea)}
+.tbl{width:100%;border-collapse:collapse;font-size:.88rem}.tbl th{text-align:left;color:var(--muted);font-weight:600;font-size:.75rem}.tbl td,.tbl th{padding:6px 4px;border-bottom:1px solid #eef2f5;vertical-align:top}
 .pop{animation:pop .4s}@keyframes pop{0%{transform:scale(.8);opacity:0}100%{transform:scale(1);opacity:1}}
 </style>
 </head>
@@ -665,7 +668,7 @@ const STORY=[
 /* UI strings: [Deutsch, English] */
 const UI={
 hi:["Hi {name}!","Hi {name}!"],quest_today:["Deine Quest für heute","Your quest for today"],
-quest_desc:["ca. 12 Minuten · Wörter, Grammatik, Sprechen – danach ein neues Story-Kapitel und Sticker","about 12 minutes · words, grammar, speaking – then a new story chapter and stickers"],
+quest_desc:["ca. {min} Minuten · Wörter, Grammatik, Sprechen – danach ein neues Story-Kapitel und Sticker","about {min} minutes · words, grammar, speaking – then a new story chapter and stickers"],
 start:["Quest starten 🚀","Start quest 🚀"],done_today:["Quest von heute geschafft! 🎉","Today's quest is done! 🎉"],done_sub:["Komm morgen wieder, damit deine Serie weiterläuft.","Come back tomorrow to keep your streak."],
 again:["Noch eine Quest","One more quest"],practice:["Extra-Training","Extra practice"],
 p_vocab:["📚 Wörter","📚 Words"],p_grammar:["🧩 Grammatik","🧩 Grammar"],p_speak:["🎤 Sprechen","🎤 Speaking"],
@@ -713,7 +716,7 @@ const NOPE=["Fast! 🙂","Knapp daneben!","Not quite – keep going! 💪","Kein
    3) daily automatic backups (7 days) + a backup before every new app version
    4) backup file download / upload in the parent area */
 const KEY="englishQuest_v1",BAK=KEY+"_bak_",PRE=KEY+"_pre_",SCHEMA=2;let MEM=null,LOAD_PROBLEM="";
-function fresh(){return{v:2,voice:"",appVersion:"",lastExport:"",name:"",avatar:"🦊",created:today(),quests:[],days:[],lastDay:null,streak:0,words:{},grammar:{},stickers:{},chapters:0,read:[],rescue:{},custom:[],langMode:"auto",rate:0.9,sound:true,qi:0,xi:0,bonus:{d:"",n:0},speakDone:0,unit:"t1a",unitSet:false}}
+function fresh(){return{v:2,voice:"",appVersion:"",lastExport:"",pin:"",newPerQuest:3,questSize:"normal",focusGrammar:"",weekGoal:4,reward:"",lockUnit:false,extra:[],name:"",avatar:"🦊",created:today(),quests:[],days:[],lastDay:null,streak:0,words:{},grammar:{},stickers:{},chapters:0,read:[],rescue:{},custom:[],langMode:"auto",rate:0.9,sound:true,qi:0,xi:0,bonus:{d:"",n:0},speakDone:0,unit:"t1a",unitSet:false}}
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lsSet(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
 function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
@@ -721,7 +724,7 @@ function lsKeys(prefix){const ks=[];try{for(let i=0;i<localStorage.length;i++){c
 function migrate(o){
   const f=fresh(),st=Object.assign({},f,o);
   ["words","grammar","stickers","rescue","bonus"].forEach(k=>{if(!st[k]||typeof st[k]!=="object"||Array.isArray(st[k]))st[k]=f[k]});
-  ["quests","days","read","custom"].forEach(k=>{if(!Array.isArray(st[k]))st[k]=[]});
+  ["quests","days","read","custom","extra"].forEach(k=>{if(!Array.isArray(st[k]))st[k]=[]});
   st.v=SCHEMA;return st;
 }
 function parseState(raw){const o=JSON.parse(raw);if(!o||typeof o!=="object"||!o.v)throw new Error("invalid");return migrate(o)}
@@ -784,7 +787,7 @@ function fillVoiceSelect(){const el=document.getElementById("vsel");if(!el)retur
   el.innerHTML=`<option value="">Standard (vom iPhone gewählt)</option>`+vs.map(v=>`<option value="${esc(v.name)}" ${VOICE&&v.name===VOICE.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})${voiceScore(v)>=10?" ⭐":""}</option>`).join("")}
 function setVoice(name){S.voice=name;save();pickVoice();if(!name)return;say("Hello! I'm your new English voice. Do you like how I sound?")}
 if("speechSynthesis" in window){speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,0)}
-const APP_VERSION="v5";let SPLOG=[];
+const APP_VERSION="v6";let SPLOG=[];
 function slog(m){SPLOG.push(new Date().toLocaleTimeString()+" "+m);SPLOG=SPLOG.slice(-12);const el=document.getElementById("splog");if(el)el.textContent=SPLOG.join("\n")}
 function say(text,slow,forceDefault){if(!("speechSynthesis" in window)||!text){slog("kein speechSynthesis");return}
   const ss=speechSynthesis;
@@ -840,7 +843,7 @@ const app=document.getElementById("app");
 let TAB="home";
 function screen(html,nav){app.innerHTML=html+(nav?navHtml():"");window.scrollTo(0,0)}
 function navHtml(){const b=(k,e,l)=>'<button class="'+(TAB===k?"on":"")+'" onclick="go(\''+k+'\')"><b>'+e+"</b>"+t(l)+"</button>";return '<nav class="nav">'+b("home","🧭","nav_home")+b("story","📖","nav_story")+b("album","🗂️","nav_album")+b("parent","⚙️","nav_parent")+"</nav>"}
-function go(k){TAB=k;hideFb();({home:renderHome,story:renderStoryList,album:renderAlbum,parent:renderParent})[k]()}
+function go(k){if(k!=="parent")PARENT_OK=false;TAB=k;hideFb();({home:renderHome,story:renderStoryList,album:renderAlbum,parent:renderParent})[k]()}
 
 /* ---- onboarding ---- */
 const AVATARS=["🦊","🐱","🐼","🦉","🐬","🦄","🐢","🐙","🌸","⭐","🎧","🎨"];
@@ -863,8 +866,9 @@ function renderHome(){
   <div class="streak">🔥 ${streak} ${t(streak===1?"streak1":"streak")}</div></div></div>
   ${LOAD_PROBLEM?`<div class="card" style="background:#fde3df"><b>⚠️ Hinweis für Eltern:</b> ${esc(LOAD_PROBLEM)}</div>`:""}
   <div class="card hero">${doneToday?`<h2>${ti("done_today")}</h2><p class="muted">${t("done_sub")}</p><button class="btn gold" onclick="startQuest()">${t("again")}</button>`
-   :`<h2>${ti("quest_today")}</h2><p class="muted">${t("quest_desc")}</p><button class="btn coral" onclick="startQuest()">${t("start")}</button>`}</div>
-  <div class="card" style="cursor:pointer;${S.unitSet?"":"box-shadow:0 0 0 3px var(--coral)"}" onclick="chooseUnit()"><div class="small muted">📘 Camden Market 8 · ${mode()===0?"Gerade im Unterricht":"Now in class"}</div><b>${esc(TOPICS[curUnit().id])}</b> <span class="small" style="color:var(--sea)">✏️ ${mode()===0?"ändern":"change"}</span>${S.unitSet?"":`<div class="small" style="color:var(--coral)">${mode()===0?"Bitte wähle das Thema, das ihr gerade macht!":"Please choose the unit you are doing now!"}</div>`}</div>
+   :`<h2>${ti("quest_today")}</h2><p class="muted">${t("quest_desc",{min:{short:8,normal:12,long:18}[S.questSize]||12})}</p><button class="btn coral" onclick="startQuest()">${t("start")}</button>`}</div>
+  <div class="card" style="${S.lockUnit?"":"cursor:pointer;"}${S.unitSet||S.lockUnit?"":"box-shadow:0 0 0 3px var(--coral)"}" ${S.lockUnit?"":'onclick="chooseUnit()"'}><div class="small muted">📘 Camden Market 8 · ${mode()===0?"Gerade im Unterricht":"Now in class"}</div><b>${esc(TOPICS[curUnit().id])}</b> ${S.lockUnit?"":`<span class="small" style="color:var(--sea)">✏️ ${mode()===0?"ändern":"change"}</span>`}${S.unitSet||S.lockUnit?"":`<div class="small" style="color:var(--coral)">${mode()===0?"Bitte wähle das Thema, das ihr gerade macht!":"Please choose the unit you are doing now!"}</div>`}</div>
+  ${weekCard()}
   ${unread?`<div class="card" style="cursor:pointer" onclick="openChapter(${S.read.length})"><b>${t("story_wait")}</b><div class="muted">${S.read.length+1}. ${esc(chTitle(S.read.length))}</div></div>`:""}
   <div class="row"><div class="card center"><div class="big">${nSt}<span class="muted small">/${STICKERS.length}</span></div><div class="small muted">${t("stickers")}</div></div>
   <div class="card center"><div class="big">${learned}</div><div class="small muted">${mode()===0?"Wörter gelernt":"words learned"}</div></div>
@@ -873,6 +877,10 @@ function renderHome(){
   <div class="row"><button class="btn ghost" onclick="startBonus('vocab')">${t("p_vocab")}</button><button class="btn ghost" onclick="chooseTopic()">${t("p_grammar")}</button></div>
   <button class="btn ghost" onclick="startBonus('speak')">${t("p_speak")}</button><p class="center small muted">English Quest ${APP_VERSION}</p>`,true);
 }
+function weekCard(){const wk=weekStats(),g=S.weekGoal||4,done=wk.n>=g;
+  return `<div class="card" style="${done?"background:#e7f6ee":""}"><div style="display:flex;justify-content:space-between"><b>🎯 ${mode()===0?"Wochenziel":"Weekly goal"}</b><b>${Math.min(wk.n,g)}/${g}</b></div>
+  <div style="display:flex;gap:6px;margin:8px 0">${Array.from({length:g},(_,i)=>`<span style="flex:1;height:12px;border-radius:6px;background:${i<wk.n?"var(--green)":"#e5eaee"}"></span>`).join("")}</div>
+  ${S.reward?`<div class="small">${done?"🎉 <b>"+(mode()===0?"Geschafft! Deine Belohnung:":"You did it! Your reward:")+"</b> ":"🎁 "+(mode()===0?"Belohnung:":"Reward:")+" "}${esc(S.reward)}</div>`:done?`<div class="small">🎉 ${mode()===0?"Wochenziel geschafft!":"Weekly goal reached!"}</div>`:""}</div>`}
 function chTitle(i){const c=STORY[i];return mode()===0||i<3?c.t[0]:c.t[1]}
 
 /* =========================================================
@@ -890,7 +898,7 @@ function vocabItems(n,maxNew){
   const freshW=introOrder().filter(w=>!ws[w.id]);
   const newW=freshW.slice(0,maxNew);let rest=n-newW.length;
   const dueSel=due.slice(0,rest);rest-=dueSel.length;
-  const moreNew=freshW.slice(maxNew,maxNew+Math.min(rest,2));rest-=moreNew.length;
+  const moreNew=freshW.slice(maxNew,maxNew+Math.min(rest,Math.max(0,maxNew-1)));rest-=moreNew.length;
   const others=shuffle(all.filter(w=>ws[w.id]&&!dueSel.includes(w))).slice(0,Math.max(rest,0));
   const nw=newW.concat(moreNew);
   const items=nw.map(w=>({t:"vnew",wid:w.id}));
@@ -899,6 +907,7 @@ function vocabItems(n,maxNew){
 }
 function vItemFor(w){const b=(S.words[w.id]||{box:1}).box;if(b<=1)return{t:"vmc",wid:w.id,dir:"en-de"};if(b===2)return{t:"vmc",wid:w.id,dir:"de-en"};if(b===3)return{t:"vmc",wid:w.id,dir:"listen"};return{t:"vtype",wid:w.id}}
 function pickTopic(){
+  if(S.focusGrammar&&GRAMMAR.some(g=>g.id===S.focusGrammar))return S.focusGrammar;
   const u=curUnit(),un=u.g.filter(id=>!S.grammar[id]);if(un.length)return un[0];
   const pool=Math.random()<0.7?u.g:GRAMMAR.filter(g=>S.grammar[g.id]||UNITS.slice(0,UNITS.indexOf(u)+1).some(x=>x.g.includes(g.id))).map(g=>g.id);
   return pool.map(id=>{const s=S.grammar[id]||{r:0,w:0};return{id,a:(s.r+1)/(s.r+s.w+2)+Math.random()*.15}}).sort((a,b)=>a.a-b.a)[0].id;
@@ -917,13 +926,14 @@ function speakItems(){
 let RUN=null,CUR=null;
 function startQuest(){
   const topic=pickTopic();
-  RUN={mode:"quest",topic,pi:0,ii:-1,st:{vr:0,vt:0,gr:0,gt:0,sp:0},parts:[
-    {key:"vocab",items:vocabItems(8,3)},{key:"gram",items:grammarItems(topic,5)},{key:"speak",items:speakItems()}]};
+  const Z={short:[6,4,2],normal:[8,5,3],long:[12,7,3]}[S.questSize]||[8,5,3];
+  RUN={mode:"quest",topic,t0:Date.now(),pi:0,ii:-1,st:{vr:0,vt:0,gr:0,gt:0,sp:0},parts:[
+    {key:"vocab",items:vocabItems(Z[0],S.newPerQuest||3)},{key:"gram",items:grammarItems(topic,Z[1])},{key:"speak",items:speakItems().slice(0,Z[2])}]};
   renderSection();
 }
 function startBonus(kind,topic){
-  RUN={mode:kind,topic,pi:0,ii:-1,st:{vr:0,vt:0,gr:0,gt:0,sp:0},parts:[
-    kind==="vocab"?{key:"vocab",items:vocabItems(10,2)}:kind==="gram"?{key:"gram",items:grammarItems(topic,6)}:{key:"speak",items:speakItems()}]};
+  RUN={mode:kind,topic,t0:Date.now(),pi:0,ii:-1,st:{vr:0,vt:0,gr:0,gt:0,sp:0},parts:[
+    kind==="vocab"?{key:"vocab",items:vocabItems(10,Math.min(2,S.newPerQuest||3))}:kind==="gram"?{key:"gram",items:grammarItems(topic,6)}:{key:"speak",items:speakItems()}]};
   renderSection();
 }
 function chooseUnit(){
@@ -1136,14 +1146,15 @@ function drawSticker(){
 }
 let PACK=[];
 function finishRun(){
-  const st=RUN.st,td=today();let newCh=false;
+  const st=RUN.st,td=today(),mins=Math.max(1,Math.min(90,Math.round((Date.now()-(RUN.t0||Date.now()))/60000)));let newCh=false;
   if(RUN.mode==="quest"){
-    S.quests.push({d:td,vr:st.vr,vt:st.vt,gr:st.gr,gt:st.gt,g:RUN.topic,sp:st.sp});
+    S.quests.push({d:td,vr:st.vr,vt:st.vt,gr:st.gr,gt:st.gt,g:RUN.topic,sp:st.sp,min:mins});
     if(S.lastDay!==td){S.streak=S.lastDay===addDays(td,-1)?S.streak+1:1;S.lastDay=td}
     if(!S.days.includes(td))S.days.push(td);
     if(S.chapters<STORY.length){S.chapters++;newCh=true}
     PACK=[drawSticker(),drawSticker(),drawSticker()];
   }else{
+    S.extra.push({d:td,kind:RUN.mode,min:mins});if(S.extra.length>400)S.extra=S.extra.slice(-400);
     if(S.bonus.d!==td)S.bonus={d:td,n:0};
     PACK=S.bonus.n<3?[drawSticker()]:[];S.bonus.n++;
   }
@@ -1216,35 +1227,101 @@ function trade(){
 /* =========================================================
    PARENTS
    ========================================================= */
+let PARENT_OK=false,PTAB="prog";
+function weekStart(ds){const[y,m,d]=ds.split("-").map(Number);const dt=new Date(y,m-1,d);return addDays(ds,-((dt.getDay()+6)%7))}
+function weekStats(){const ws=weekStart(today());const q=S.quests.filter(x=>x.d>=ws);const ex=S.extra.filter(x=>x.d>=ws);
+  return{n:q.length,min:q.concat(ex).reduce((a,x)=>a+(x.min||0),0)}}
+function pct(a,b){return b?Math.round(100*a/b):0}
+function meter(p){return `<div class="meter"><i style="width:${p}%;background:${p>=75?"var(--green)":p>=50?"var(--gold)":"var(--coral)"}"></i></div>`}
 function renderParent(){
-  TAB="parent";const td=today();
-  const days=[];for(let i=20;i>=0;i--){const d=addDays(td,-i);days.push(`<span class="${S.days.includes(d)?"y":""}" title="${d}"></span>`)}
-  const all=allWords(),seen=all.filter(w=>S.words[w.id]);
+  TAB="parent";
+  if(S.pin&&!PARENT_OK)return renderPin();
+  const tabs=[["prog","📊 Stand"],["ctrl","🎛️ Steuern"],["words","📘 Wörter"],["tech","🔧 Technik"]];
+  const body={prog:parentProgress,ctrl:parentControls,words:parentWords,tech:parentTech}[PTAB]();
+  screen(`<div class="top"><h1 style="margin:0;flex:1">Elternbereich</h1>${S.pin?`<button class="btn small" onclick="PARENT_OK=false;go('home')">🔒 Sperren</button>`:""}</div>
+  ${S.pin?"":`<div class="card" style="background:#fff8e6"><b>🔒 Tipp:</b> Lege eine PIN fest, damit nur du diesen Bereich öffnen kannst. <button class="btn small" onclick="PTAB='ctrl';renderParent();setTimeout(()=>{const e=document.getElementById('pin1');e&&e.scrollIntoView();e&&e.focus()},50)">PIN festlegen</button></div>`}
+  ${LOAD_PROBLEM?`<div class="card" style="background:#fde3df">⚠️ ${esc(LOAD_PROBLEM)} <button class="btn small" onclick="PTAB='tech';renderParent()">Zu den Sicherungen</button></div>`:""}
+  <div class="tabs" style="gap:4px">${tabs.map(([k,l])=>`<button class="${PTAB===k?"on":""}" onclick="PTAB='${k}';renderParent()">${l}</button>`).join("")}</div>${body}`,true);
+  if(PTAB==="tech")fillVoiceSelect();
+}
+function renderPin(){
+  screen(`<div class="center" style="margin-top:50px"><div style="font-size:3.5rem">🔒</div><h1>Elternbereich</h1><p class="muted">Bitte PIN eingeben</p></div>
+  <div class="card"><input type="password" id="pin" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" style="text-align:center;font-size:1.6rem;letter-spacing:.3em" onkeydown="if(event.key==='Enter')checkPin()">
+  <div id="pinmsg" class="small" style="color:var(--red);min-height:1.2em;margin-top:6px"></div>
+  <button class="btn" onclick="checkPin()">Öffnen</button></div>`,true);
+  setTimeout(()=>{const e=document.getElementById("pin");e&&e.focus()},100);
+}
+function checkPin(){const e=document.getElementById("pin");if(e.value===S.pin){PARENT_OK=true;renderParent()}else{e.value="";document.getElementById("pinmsg").textContent="Falsche PIN.";e.focus()}}
+function setPin(){const a=document.getElementById("pin1").value.trim(),b=document.getElementById("pin2").value.trim();
+  if(!/^\d{4,8}$/.test(a)){alert("Die PIN muss 4–8 Ziffern haben.");return}if(a!==b){alert("Die beiden PINs sind nicht gleich.");return}
+  S.pin=a;save();PARENT_OK=true;alert("PIN gespeichert ✓ Merk sie dir gut!");renderParent()}
+
+function parentProgress(){
+  const td=today(),wk=weekStats(),all=allWords(),seen=all.filter(w=>S.words[w.id]);
   const learned=seen.filter(w=>S.words[w.id].box>=3).length;
-  const weak=seen.filter(w=>S.words[w.id].w>=2&&S.words[w.id].box<=2).sort((a,b)=>S.words[b.id].w-S.words[a.id].w).slice(0,12);
-  const gram=GRAMMAR.map(g=>{const s=S.grammar[g.id]||{r:0,w:0},n=s.r+s.w,p=n?Math.round(100*s.r/n):0;return `<div class="small"><b>${esc(g.title)}</b> – ${n?p+"% ("+n+" Aufgaben)":"noch nicht geübt"}</div><div class="meter"><i style="width:${p}%;background:${p>=75?"var(--green)":p>=50?"var(--gold)":"var(--coral)"}"></i></div>`}).join("");
-  const units=[...new Set(S.custom.map(w=>w.unit))];
-  screen(`<h1>Elternbereich</h1>
-  <div class="card"><h2>Überblick</h2>
-  <div>Quests gesamt: <b>${S.quests.length}</b> · Serie: <b>${S.streak}</b> ${S.streak===1?"Tag":"Tage"}</div>
-  <div class="small muted" style="margin:8px 0 4px">Letzte 21 Tage (grün = Quest gemacht)</div><div class="days">${days.join("")}</div>
-  <div style="margin-top:10px">Wörter begonnen: <b>${seen.length}</b> / ${all.length} · gefestigt (★3+): <b>${learned}</b></div>
-  <div>Sprechaufgaben gemacht: <b>${S.speakDone}</b> · Rettungssätze: <b>${Object.keys(S.rescue).length}</b>/${RESCUE.length}</div></div>
-  <div class="card"><h2>📘 Camden Market 8</h2><div>Aktuelles Thema: <b>${esc(TOPICS[curUnit().id])}</b></div><button class="btn small" onclick="chooseUnit()">Thema ändern</button><p class="small muted">Die Wortlisten sind eigene Listen passend zu den Wortfeldern jeder Unit – nicht die Original-Listen aus dem Buch. Wichtige Wörter aus dem Buch, die fehlen, unten einfach ergänzen.</p></div>
-  <div class="card"><h2>Grammatik (Trefferquote)</h2>${gram}</div>
+  const totalMin=S.quests.concat(S.extra).reduce((a,x)=>a+(x.min||0),0);
+  // calendar: 4 weeks, Monday first
+  const start=addDays(weekStart(td),-21);let cal='<div class="cal">'+["Mo","Di","Mi","Do","Fr","Sa","So"].map(d=>`<b>${d}</b>`).join("");
+  for(let i=0;i<28;i++){const d=addDays(start,i),n=S.quests.filter(q=>q.d===d).length,fut=d>td;cal+=`<span class="${n?"y":""} ${fut?"fut":""} ${d===td?"td":""}" title="${d}">${n>1?n:""}</span>`}cal+="</div>";
+  const hist=S.quests.slice(-10).reverse().map(q=>{const g=GRAMMAR.find(x=>x.id===q.g);return `<tr><td>${q.d.slice(8)}.${q.d.slice(5,7)}.</td><td>${q.vt?pct(q.vr,q.vt)+"%":"–"}</td><td>${q.gt?pct(q.gr,q.gt)+"%":"–"}<div class="muted" style="font-size:.7rem">${g?esc(g.title.split(" (")[0]):""}</div></td><td>${q.sp||0}</td><td>${q.min?q.min+"′":"–"}</td></tr>`}).join("");
+  const unitRows=(S.custom.length?[{id:"custom",title:"Meine Wörter"}]:[]).concat(UNITS).map(u=>{const ws=all.filter(w=>w.topic===u.id),st=ws.filter(w=>S.words[w.id]).length,lr=ws.filter(w=>S.words[w.id]&&S.words[w.id].box>=3).length;
+    return `<div class="small" style="display:flex;justify-content:space-between"><span>${u.id===S.unit?"⭐ ":""}<b>${esc(u.th?"T"+u.th+" · "+u.title:u.title)}</b></span><span class="muted">${lr} sicher · ${st}/${ws.length} begonnen</span></div>${meter(pct(lr,ws.length))}`}).join("");
+  const gram=GRAMMAR.slice().sort((a,b)=>curUnit().g.includes(b.id)-curUnit().g.includes(a.id)).map(g=>{const s=S.grammar[g.id]||{r:0,w:0},n=s.r+s.w,p=pct(s.r,n);return `<div class="small"><b>${curUnit().g.includes(g.id)?"⭐ ":""}${esc(g.title)}</b> – ${n?p+"% richtig ("+n+" Aufgaben)":'<span class="muted">noch nicht geübt</span>'}</div>${n?meter(p):'<div class="meter"></div>'}`}).join("");
+  const weak=seen.filter(w=>S.words[w.id].w>=2&&S.words[w.id].box<=2).sort((a,b)=>S.words[b.id].w-S.words[a.id].w).slice(0,15);
+  return `<div class="row"><div class="card center"><div class="big">🔥${S.lastDay===td||S.lastDay===addDays(td,-1)?S.streak:0}</div><div class="small muted">Tage in Folge</div></div>
+  <div class="card center"><div class="big">${wk.n}<span class="small muted">/${S.weekGoal}</span></div><div class="small muted">Quests diese Woche</div></div>
+  <div class="card center"><div class="big">${wk.min}′</div><div class="small muted">Minuten diese Woche</div></div></div>
+  <div class="card"><h2>Kalender (letzte 4 Wochen)</h2>${cal}<p class="small muted">Grün = Quest gemacht · insgesamt ${S.quests.length} Quests, ca. ${totalMin} Minuten</p></div>
+  <div class="card"><h2>Letzte Quests</h2>${hist?`<table class="tbl"><tr><th>Tag</th><th>Wörter</th><th>Grammatik</th><th>🎤</th><th>Zeit</th></tr>${hist}</table>`:'<p class="small muted">Noch keine Quest gemacht.</p>'}</div>
+  <div class="card"><h2>Wörter nach Thema</h2><p class="small muted">Gesamt: ${seen.length} begonnen, ${learned} sicher (★3 oder mehr)</p>${unitRows}</div>
+  <div class="card"><h2>Grammatik</h2>${gram}</div>
   <div class="card"><h2>Schwierige Wörter</h2>${weak.length?weak.map(w=>`<div class="wl"><span><b>${esc(w.en)}</b> – ${deShow(w.de)}</span><span class="small muted">${S.words[w.id].w}× falsch</span></div>`).join(""):'<p class="muted small">Noch keine.</p>'}</div>
-  <div class="card"><h2>📘 Vokabeln aus dem Schulbuch</h2>
-  <p class="small muted">Eine Zeile pro Wort: <b>englisch ; deutsch ; Beispielsatz</b> (Beispielsatz optional). Diese Wörter kommen in den nächsten Quests <b>zuerst</b> dran.</p>
-  <input type="text" id="unit" placeholder="Name, z.B. Unit 3" style="margin-bottom:8px">
+  <div class="card"><h2>Sprechen, Story & Sammlung</h2>
+  <div>🎤 Sprechaufgaben: <b>${S.speakDone}</b> · 🛟 Rettungssätze: <b>${Object.keys(S.rescue).length}</b>/${RESCUE.length}</div>
+  <div>📖 Story: <b>${S.read.length}</b>/${STORY.length} Kapitel gelesen · 🗂️ Sticker: <b>${STICKERS.filter(s=>S.stickers[s.id]).length}</b>/${STICKERS.length}</div></div>`;
+}
+function sel(id,cur,opts,onch){return `<select id="${id}" onchange="${onch}">${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(cur)===String(v)?"selected":""}>${esc(l)}</option>`).join("")}</select>`}
+function parentControls(){
+  return `<div class="card"><h2>📘 Aktuelles Thema</h2><div><b>${esc(TOPICS[curUnit().id])}</b></div><button class="btn small" onclick="chooseUnit()">Thema ändern</button>
+  <label style="display:block;margin-top:10px"><input type="checkbox" ${S.lockUnit?"checked":""} onchange="S.lockUnit=this.checked;save()"> Nur Eltern dürfen das Thema ändern</label></div>
+  <div class="card"><h2>🧩 Grammatik-Schwerpunkt</h2>
+  ${sel("gf",S.focusGrammar,[["","Automatisch (passend zum Thema, Schwächen zuerst)"]].concat(GRAMMAR.map(g=>[g.id,g.title])),"S.focusGrammar=this.value;save()")}
+  <p class="small muted">Z.B. vor einer Klassenarbeit ein Thema festlegen – dann kommt es in jeder Quest dran.</p></div>
+  <div class="card"><h2>⏱️ Umfang einer Quest</h2>
+  ${sel("qs",S.questSize,[["short","Kurz (ca. 8 Min.)"],["normal","Normal (ca. 12 Min.)"],["long","Lang (ca. 18 Min.)"]],"S.questSize=this.value;save()")}
+  <label class="small" style="display:block;margin-top:10px"><b>Neue Wörter pro Quest</b></label>
+  ${sel("np",S.newPerQuest,[[1,"1 (sehr langsam)"],[2,"2"],[3,"3 (empfohlen)"],[4,"4"],[5,"5 (schnell)"]],"S.newPerQuest=+this.value;save()")}
+  <p class="small muted">Weniger neue Wörter = mehr Wiederholung. Bei Schwierigkeiten lieber 2–3.</p></div>
+  <div class="card"><h2>🎯 Wochenziel & Belohnung</h2>
+  <label class="small"><b>Quests pro Woche</b></label>
+  ${sel("wg",S.weekGoal,[2,3,4,5,6,7].map(n=>[n,n+" Quests"]),"S.weekGoal=+this.value;save()")}
+  <label class="small" style="display:block;margin-top:10px"><b>Belohnung, wenn das Wochenziel geschafft ist</b> (optional)</label>
+  <input type="text" id="rw" maxlength="60" value="${esc(S.reward)}" placeholder="z.B. Kinoabend 🎬 oder 1 Stunde länger aufbleiben" onchange="S.reward=this.value.trim();save()">
+  <p class="small muted">Sie sieht das Wochenziel und die Belohnung auf ihrer Startseite.</p></div>
+  <div class="card"><h2>🗣️ Sprache der App</h2>
+  ${sel("lm",S.langMode,[["auto","Automatisch (jetzt: "+["Deutsch","Gemischt","Englisch"][mode()]+")"],["0","Deutsch"],["1","Englisch mit deutscher Hilfe"],["2","Englisch"]],"S.langMode=this.value;save();renderParent()")}
+  <p class="small muted">Automatisch: Deutsch bis Quest 5, dann Englisch mit deutscher Hilfe, ab Quest 15 Englisch.</p></div>
+  <div class="card"><h2>🔒 PIN für den Elternbereich</h2>
+  <p class="small muted">${S.pin?"Eine PIN ist gesetzt. Hier kannst du sie ändern.":"Noch keine PIN – jeder kann diesen Bereich öffnen."}</p>
+  <input type="password" id="pin1" inputmode="numeric" maxlength="8" placeholder="Neue PIN (4–8 Ziffern)" style="margin-bottom:8px">
+  <input type="password" id="pin2" inputmode="numeric" maxlength="8" placeholder="PIN wiederholen">
+  <button class="btn small" onclick="setPin()">PIN speichern</button>${S.pin?`<button class="btn small" onclick="if(confirm('PIN entfernen?')){S.pin='';save();renderParent()}">PIN entfernen</button>`:""}</div>
+  <div class="card"><h2>👤 Profil</h2><div>${S.avatar} <b>${esc(S.name)}</b></div><button class="btn small" onclick="renderOnboard()">Name / Zeichen ändern</button>
+  <button class="btn small" style="color:var(--red)" onclick="if(confirm('Wirklich ALLES zurücksetzen? (Eine Sicherung des jetzigen Stands wird vorher angelegt.)')){lsSet(PRE+'reset-'+today(),JSON.stringify(S));S=fresh();save();PARENT_OK=false;renderOnboard()}">Alles zurücksetzen</button></div>`;
+}
+function parentWords(){
+  const units=[...new Set(S.custom.map(w=>w.unit))];
+  return `<div class="card"><h2>📘 Eigene Vokabeln</h2>
+  <p class="small muted">Z.B. Wörter aus dem Buch oder für die nächste Klassenarbeit. Eine Zeile pro Wort: <b>englisch ; deutsch ; Beispielsatz</b> (Beispielsatz optional). Diese Wörter kommen in den nächsten Quests <b>zuerst</b> dran.</p>
+  <input type="text" id="unit" placeholder="Name der Liste, z.B. Unit 3 oder Test 12.12." style="margin-bottom:8px">
   <textarea id="cw" placeholder="journey ; Reise ; The journey was long.&#10;to borrow ; ausleihen"></textarea>
-  <button class="btn" onclick="importWords()">Wörter hinzufügen</button>
-  ${units.length?`<div class="small">Vorhanden: ${units.map(u=>`<span class="chip">${esc(u)} (${S.custom.filter(w=>w.unit===u).length}) <a href="#" onclick="delUnit(${JSON.stringify(u).replace(/"/g,"&quot;")});return false">✕</a></span>`).join("")}</div>`:""}</div>
-  <div class="card"><h2>Einstellungen</h2>
-  <label class="small"><b>Sprache der App</b></label>
-  <select id="lm" onchange="S.langMode=this.value;save();renderParent()">
-   <option value="auto" ${S.langMode==="auto"?"selected":""}>Automatisch (jetzt: ${["Deutsch","Gemischt","Englisch"][mode()]})</option>
-   <option value="0" ${S.langMode==="0"?"selected":""}>Deutsch</option><option value="1" ${S.langMode==="1"?"selected":""}>Englisch mit deutscher Hilfe</option><option value="2" ${S.langMode==="2"?"selected":""}>Englisch</option></select>
-  <p class="small muted">Automatisch: Deutsch bis Quest 5, dann Englisch mit deutscher Hilfe, ab Quest 15 Englisch.</p>
+  <button class="btn" onclick="importWords()">Wörter hinzufügen</button></div>
+  ${units.length?units.map(u=>{const ws=S.custom.filter(w=>w.unit===u);return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(u)}</h2><button class="btn small" style="color:var(--red)" onclick="delUnit(${JSON.stringify(u).replace(/"/g,"&quot;")})">Liste löschen</button></div>
+    ${ws.map(w=>{const b=(S.words[w.id]||{box:0}).box;return `<div class="wl"><span><b>${esc(w.en)}</b> – ${deShow(w.de)}</span><span class="stars">${"★".repeat(b)}<span class="off">${"★".repeat(5-b)}</span></span></div>`}).join("")}</div>`}).join(""):""}
+  <div class="card"><p class="small muted">Die eingebauten Wortlisten sind eigene Listen passend zu den Wortfeldern der Camden-Market-8-Units – nicht die Original-Listen aus dem Buch.</p></div>`;
+}
+function parentTech(){
+  return `<div class="card"><h2>🔊 Ton & Stimme</h2>
   <label class="small"><b>Sprechtempo der Vorlesestimme</b></label>
   <select onchange="S.rate=+this.value;save();say('Hello! This is how fast I speak.')">${[[0.75,"Langsam"],[0.9,"Normal-langsam"],[1,"Normal"]].map(([v,l])=>`<option value="${v}" ${S.rate==v?"selected":""}>${l}</option>`).join("")}</select>
   <label style="display:block;margin-top:12px"><input type="checkbox" ${S.sound?"checked":""} onchange="S.sound=this.checked;save()"> Töne bei richtig / falsch</label>
@@ -1253,13 +1330,12 @@ function renderParent(){
   <button class="btn small" onclick="say('Hello! Can you hear me? This is how I read your English words.')">🔊 Stimme testen</button>
   <button class="btn small" onclick="say('Hello! This is the standard voice.',false,true)">🔊 Standardstimme testen</button>
   <button class="btn small" onclick="beep(true)">🔔 Piepton testen</button>
-  <details style="margin-top:8px"><summary class="small"><b>Ton-Diagnose</b> (bei Problemen)</summary>
-  <div class="small" style="margin-top:6px">Version: <b>${APP_VERSION}</b> · Vorlesen: ${"speechSynthesis" in window?"✅":"❌"} · Stimmen: ${"speechSynthesis" in window?speechSynthesis.getVoices().length:0} (englisch: ${enVoices().length}) · Home-Bildschirm-App: ${(navigator.standalone||matchMedia("(display-mode: standalone)").matches)?"ja":"nein"}</div>
-  <pre id="splog" class="small" style="white-space:pre-wrap;background:#f1f4f6;padding:8px;border-radius:8px;min-height:40px">${esc(SPLOG.join("\n"))||"(noch nichts – tippe auf einen Test-Knopf)"}</pre></details>
-  <p class="small" style="background:#fff8e6;border-radius:10px;padding:8px"><b>Kein Ton?</b> Auf dem iPhone den <b>Stummschalter</b> ausschalten (bzw. Stumm-Modus aus) und die Lautstärke hochdrehen – sonst ist die Vorlesestimme stumm, auch wenn andere Töne gehen.</p><p class="small muted">Klingt die Stimme roboterhaft? Auf dem iPhone kann man bessere Stimmen kostenlos laden: <b>Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</b> → z.B. „Serena (Premium)“ oder „Daniel (Erweitert)“ laden. Danach hier auswählen.</p>
-  <p class="small muted">Spracherkennung: ${SR?"✅ verfügbar":"❌ in diesem Browser nicht verfügbar – Sprechaufgaben funktionieren dann mit „laut sagen“."}</p></div>
+  <p class="small" style="background:#fff8e6;border-radius:10px;padding:8px"><b>Kein Ton?</b> Auf dem iPhone den <b>Stummschalter</b> ausschalten (bzw. Stumm-Modus aus) und die Lautstärke hochdrehen – sonst ist die Vorlesestimme stumm.</p>
+  <p class="small muted">Bessere Stimmen: <b>Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</b> → z.B. „Serena (Premium)“ laden, dann oben auswählen.</p>
+  <details><summary class="small"><b>Ton-Diagnose</b></summary>
+  <div class="small" style="margin-top:6px">Version: <b>${APP_VERSION}</b> · Vorlesen: ${"speechSynthesis" in window?"✅":"❌"} · Stimmen: ${"speechSynthesis" in window?speechSynthesis.getVoices().length:0} (englisch: ${enVoices().length}) · Home-Bildschirm-App: ${(navigator.standalone||matchMedia("(display-mode: standalone)").matches)?"ja":"nein"} · Spracherkennung: ${SR?"✅":"❌"}</div>
+  <pre id="splog" class="small" style="white-space:pre-wrap;background:#f1f4f6;padding:8px;border-radius:8px;min-height:40px">${esc(SPLOG.join("\n"))||"(noch nichts – tippe auf einen Test-Knopf)"}</pre></details></div>
   <div class="card"><h2>💾 Sicherung</h2>
-  ${LOAD_PROBLEM?`<p class="small" style="background:#fde3df;padding:8px;border-radius:8px">⚠️ ${esc(LOAD_PROBLEM)}</p>`:""}
   <p class="small muted">Der Lernstand ist nur auf diesem Gerät gespeichert. Updates der App löschen ihn nicht. Zusätzlich sichert die App sich jeden Tag automatisch (7 Tage) und vor jeder neuen Version.</p>
   ${(!S.lastExport||S.lastExport<addDays(today(),-14))&&S.quests.length?`<p class="small" style="background:#fff8e6;padding:8px;border-radius:8px">💡 Tipp: Ab und zu eine <b>Sicherungsdatei</b> speichern – dann ist der Stand auch sicher, wenn das Handy verloren geht oder Safari Daten löscht.</p>`:""}
   <button class="btn small" onclick="downloadBackup()">⬇️ Sicherungsdatei speichern</button>
@@ -1268,9 +1344,8 @@ function renderParent(){
   ${lsKeys(BAK).concat(lsKeys(PRE)).map(k=>`<div class="wl"><span class="small"><b>${esc(k.startsWith(PRE)?"vor Update "+k.slice(PRE.length):k.slice(BAK.length))}</b><br><span class="muted">${esc(backupInfo(k))}</span></span><button class="btn small" onclick="restoreKey('${esc(k)}')">Wiederherstellen</button></div>`).join("")||'<p class="small muted">Noch keine.</p>'}
   <details style="margin-top:10px"><summary class="small">Sicherung als Text (zum Kopieren)</summary>
   <button class="btn small" onclick="document.getElementById('bk').value=JSON.stringify(S)">Text erzeugen</button><button class="btn small" onclick="importBackup()">Text importieren</button>
-  <textarea id="bk" placeholder="Sicherungstext"></textarea></details>
-  <button class="btn small" style="color:var(--red)" onclick="if(confirm('Wirklich ALLES zurücksetzen? (Eine Sicherung des jetzigen Stands wird vorher angelegt.)')){lsSet(PRE+'reset-'+today(),JSON.stringify(S));S=fresh();save();renderOnboard()}">Alles zurücksetzen</button>
-  <button class="btn small" onclick="renderOnboard()">Name / Zeichen ändern</button></div>`,true);fillVoiceSelect();
+  <textarea id="bk" placeholder="Sicherungstext"></textarea></details></div>
+  <p class="center small muted">English Quest ${APP_VERSION}</p>`;
 }
 function importWords(){
   const unit=(document.getElementById("unit").value.trim()||"Schulbuch");const lines=document.getElementById("cw").value.split("\n");let n=0;
@@ -1287,6 +1362,7 @@ function downloadBackup(){const blob=new Blob([JSON.stringify(S,null,1)],{type:"
 function uploadBackup(inp){const f=inp.files&&inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{let st;try{st=parseState(r.result)}catch(e){alert("Diese Datei ist keine gültige Sicherung.");return}if(confirm("Sicherung laden? ("+st.quests.length+" Quests, "+Object.keys(st.words).length+" Wörter)"))applyState(st)};r.readAsText(f)}
 
 /* ---- start ---- */
+if(location.hash==="#pin-reset"){S.pin="";save();try{history.replaceState(null,"",location.pathname)}catch(e){}}
 versionSnapshot();snapshot();
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if(!S.name)renderOnboard();else renderHome();
