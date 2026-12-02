@@ -735,7 +735,7 @@ let VOICE=null;
 const NOVELTY=/Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Hysterical|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Ralph|Kathy|Grandma|Grandpa|Rocko|Shelley|Flo|Eddy|Reed|Sandy|eSpeak/i;
 function voiceScore(v){const n=v.name,l=v.lang||"";let s;
   if(/^en[-_]GB/i.test(l))s=3;else if(/^en[-_](US|AU|IE|CA)/i.test(l))s=2;else if(/^en/i.test(l))s=1;else return -99;
-  if(/Natural|Neural/i.test(n))s+=12;if(/Premium/i.test(n))s+=10;if(/Enhanced|Erweitert|Verbessert/i.test(n))s+=8;if(/Siri/i.test(n))s+=7;
+  if(/Natural|Neural/i.test(n))s+=12;if(/Premium/i.test(n))s+=10;if(/Enhanced|Erweitert|Verbessert/i.test(n))s+=8;if(/Siri/i.test(n))return -99;
   if(/Google/i.test(n))s+=6;if(/Online/i.test(n))s+=4;if(/Daniel|Kate|Serena|Sonia|Libby|Ryan|Arthur|Martha|Stephanie|Jamie|Samantha|Ava|Zoe|Evan/i.test(n))s+=2;
   if(NOVELTY.test(n))s-=20;return s}
 function enVoices(){if(!("speechSynthesis" in window))return[];return speechSynthesis.getVoices().filter(v=>voiceScore(v)>-90).sort((a,b)=>voiceScore(b)-voiceScore(a))}
@@ -744,7 +744,16 @@ function fillVoiceSelect(){const el=document.getElementById("vsel");if(!el)retur
   el.innerHTML=vs.length?vs.map(v=>`<option value="${esc(v.name)}" ${VOICE&&v.name===VOICE.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})${voiceScore(v)>=12?" ⭐":""}</option>`).join(""):"<option>Keine englische Stimme gefunden</option>"}
 function setVoice(name){S.voice=name;save();pickVoice();say("Hello! I'm your new English voice. Do you like how I sound?")}
 if("speechSynthesis" in window){speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,0)}
-function say(text,slow){if(!("speechSynthesis" in window)||!text)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(text).replace(/…|\.\.\./g,", "));u.lang="en-GB";if(VOICE)u.voice=VOICE;u.rate=slow?0.6:(S.rate||0.9);speechSynthesis.speak(u)}catch(e){}}
+let UNLOCKED=false;
+function unlockSpeech(){if(UNLOCKED||!("speechSynthesis" in window))return;UNLOCKED=true;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+document.addEventListener("touchend",unlockSpeech,{passive:true});document.addEventListener("click",unlockSpeech);
+function say(text,slow){if(!("speechSynthesis" in window)||!text)return;
+  const ss=speechSynthesis,clean=String(text).replace(/…|\.\.\./g,", ");
+  const speak=useVoice=>{try{const u=new SpeechSynthesisUtterance(clean);u.lang=(useVoice&&VOICE)?VOICE.lang:"en-GB";if(useVoice&&VOICE)u.voice=VOICE;u.rate=slow?0.6:(S.rate||0.9);u.volume=1;
+    if(useVoice&&VOICE)u.onerror=e=>{if(e.error!=="interrupted"&&e.error!=="canceled")speak(false)};ss.speak(u)}catch(e){}};
+  try{ss.resume&&ss.resume()}catch(e){}
+  if(ss.speaking||ss.pending){try{ss.cancel()}catch(e){}setTimeout(()=>speak(true),80)}else speak(true);
+}
 let SAY=[];
 function sp(text,withSlow){SAY.push(text);const i=SAY.length-1;return '<button class="spk" onclick="say(SAY['+i+'])" aria-label="anhören">🔊</button>'+(withSlow?'<button class="spk slow" onclick="say(SAY['+i+'],true)" aria-label="langsam">🐢</button>':"")}
 let ACTX=null;
@@ -1195,7 +1204,7 @@ function renderParent(){
   <label class="small" style="display:block;margin-top:12px"><b>Vorlesestimme</b> (⭐ = besonders natürlich)</label>
   <select id="vsel" onchange="setVoice(this.value)"></select>
   <button class="btn small" onclick="say('Hello! Can you hear me? This is how I read your English words.')">🔊 Stimme testen</button>
-  <p class="small muted">Klingt die Stimme roboterhaft? Auf dem iPhone kann man bessere Stimmen kostenlos laden: <b>Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</b> → z.B. „Serena (Premium)“ oder „Daniel (Erweitert)“ laden. Danach hier auswählen.</p>
+  <p class="small" style="background:#fff8e6;border-radius:10px;padding:8px"><b>Kein Ton?</b> Auf dem iPhone den <b>Stummschalter</b> ausschalten (bzw. Stumm-Modus aus) und die Lautstärke hochdrehen – sonst ist die Vorlesestimme stumm, auch wenn andere Töne gehen.</p><p class="small muted">Klingt die Stimme roboterhaft? Auf dem iPhone kann man bessere Stimmen kostenlos laden: <b>Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Englisch</b> → z.B. „Serena (Premium)“ oder „Daniel (Erweitert)“ laden. Danach hier auswählen.</p>
   <p class="small muted">Spracherkennung: ${SR?"✅ verfügbar":"❌ in diesem Browser nicht verfügbar – Sprechaufgaben funktionieren dann mit „laut sagen“."}</p></div>
   <div class="card"><h2>Sicherung</h2><p class="small muted">Der Fortschritt wird nur auf diesem Gerät gespeichert. Zum Sichern oder Umziehen den Text kopieren und auf dem neuen Gerät einfügen.</p>
   <button class="btn small" onclick="document.getElementById('bk').value=JSON.stringify(S)">Exportieren</button><button class="btn small" onclick="importBackup()">Importieren</button>
